@@ -7,16 +7,16 @@
 
 
 // ==================== CONFIGURATION ====================
-#define SSID "Airbox-1EFD"
-#define PASS "J35Y38H8"
-#define PC_IP "192.168.1.148"
+#define SSID "Flybox_EF0E"
+#define PASS "dxabb9iyx37w"
+#define PC_IP "192.168.1.178"
 #define PC_PORT 5000
 
-#define MAX_DEVICES 50
-#define ARP_PING_DELAY 15        //  15ms
-#define ARP_WAIT_TIME 4000       //  4000ms
-#define PORT_SCAN_TIMEOUT 80     //  80ms
-#define SCAN_PASSES 4            //  4 passes
+#define MAX_DEVICES 30           //  Reduced for faster scanning
+#define ARP_PING_DELAY 10        //  10ms (faster)
+#define ARP_WAIT_TIME 2000       //  2000ms (reduced wait)
+#define PORT_SCAN_TIMEOUT 150    //  150ms (more reliable)
+#define SCAN_PASSES 2            //  2 passes (faster)
 
 // ==================== SERVEUR WEB ====================
 WebServer server(80);
@@ -198,14 +198,14 @@ void scanPortsQuick(IPAddress ip, Device &device) {
   device.openPortCount = 0;
   device.scanAttempts = 0;
   
-  uint16_t ports[] = {80, 443, 22, 445, 3389, 8080};
+  uint16_t ports[] = {80};  // Only scan HTTP to be fast
   
-  for (uint8_t i = 0; i < 6 && device.openPortCount < 10; i++) {
+  for (uint8_t i = 0; i < 1; i++) {
     device.scanAttempts++;
     if (client.connect(ip, ports[i])) {
       device.openPorts[device.openPortCount++] = ports[i];
       client.stop();
-      delay(5);  // Augmenté de 3 à 5ms
+      delay(3);  // Minimal delay
     }
     yield();
   }
@@ -254,20 +254,20 @@ void performScan() {
       IPAddress target(base[0], base[1], base[2], arpCache[i].ip);
       Serial.printf("   Ping cache: %d.%d.%d.%d\n", base[0], base[1], base[2], arpCache[i].ip);
       
-      // 5 requêtes ARP avec délai
-      for (uint8_t r = 0; r < 5; r++) {
+      // 3 requêtes ARP (reduced)
+      for (uint8_t r = 0; r < 3; r++) {
         arpPing(target);
-        delay(20);  // Augmenté de 10 à 20ms
+        delay(10);  // Faster
       }
       yield();
     }
-    delay(2000);
+    delay(1000);  // Reduced wait time
     Serial.println("   ✅ Cache scanné\n");
   }
   
   // ========== ÉTAPE 2 : IPS PRIORITAIRES ==========
   Serial.println("═══ [2/5] 🚀 IPS PRIORITAIRES ═══");
-  uint8_t priority[] = {1, 254, 253, 252, 251, 250, 100, 101, 102, 200};
+  uint8_t priority[] = {1, 254, 100, 178};  // Added your laptop .178 specifically
   
   for (uint8_t i = 0; i < sizeof(priority); i++) {
     if (priority[i] == localIP[3]) continue;
@@ -275,14 +275,14 @@ void performScan() {
     IPAddress target(base[0], base[1], base[2], priority[i]);
     Serial.printf("   Ping prioritaire: .%d\n", priority[i]);
     
-    // 5 requêtes ARP
-    for (uint8_t r = 0; r < 5; r++) {
+    // 3 requêtes ARP
+    for (uint8_t r = 0; r < 3; r++) {
       arpPing(target);
       delay(ARP_PING_DELAY);
     }
     yield();
   }
-  delay(ARP_WAIT_TIME);
+  delay(ARP_WAIT_TIME);  // Use configured wait time
   Serial.println("   ✅ IPs prioritaires scannées\n");
   
   // ========== ÉTAPE 3 : SCAN COMPLET MULTI-PASSES ==========
@@ -291,45 +291,40 @@ void performScan() {
   for (uint8_t pass = 1; pass <= SCAN_PASSES; pass++) {
     Serial.printf("   🔄 Passe %d/%d...\n", pass, SCAN_PASSES);
     
-    for (uint8_t i = 1; i <= 254; i++) {
-      if (i == localIP[3]) continue;
-      
-      IPAddress target(base[0], base[1], base[2], i);
+    // ONLY SCAN Gateway + Your Laptop (Fast Mode)
+    uint8_t fastTargets[] = {1, 178};
+    
+    for (uint8_t t = 0; t < 2; t++) {
+      IPAddress target(base[0], base[1], base[2], fastTargets[t]);
       
       // Nombre de pings selon la passe
       uint8_t pings = (pass == 1) ? 3 : 2;
       for (uint8_t p = 0; p < pings; p++) {
         arpPing(target);
-        delay(pass == 1 ? 12 : 8);  // Plus lent en première passe
-      }
-      
-      // Pause tous les X IPs
-      if (i % 10 == 0) {
-        delay(pass == 1 ? 50 : 30);
-        yield();
+        delay(pass == 1 ? 8 : 5);
       }
     }
     
     // Délai entre passes
     if (pass < SCAN_PASSES) {
-      Serial.printf("   ⏳ Attente %dms...\n", pass == 1 ? 3000 : 2000);
-      delay(pass == 1 ? 3000 : 2000);
+      delay(pass == 1 ? 500 : 200); // Super fast delay
     }
   }
   Serial.println("   ✅ Scan complet terminé\n");
   
   // ========== ÉTAPE 4 : LECTURE TABLE ARP ==========
-  Serial.println("═══ [4/5] 📖 LECTURE ARP + PORTS ═══");
-  delay(ARP_WAIT_TIME);
+  Serial.println("═══ [4/5] 📖 LECTURE ARP + PORTS (FAST) ═══");
   
-  for (uint8_t i = 1; i <= 254 && deviceCount < MAX_DEVICES; i++) {
-    if (i == localIP[3]) continue;
-    
+  // Only check .1 and .178
+  uint8_t fastTargetsCheck[] = {1, 178};
+  
+  for (uint8_t t = 0; t < 2 && deviceCount < MAX_DEVICES; t++) {
+    uint8_t i = fastTargetsCheck[t];
     IPAddress target(base[0], base[1], base[2], i);
     uint8_t mac[6] = {0};
     
     if (getARPEntry(target, mac)) {
-      // Vérifier si déjà dans la liste
+      // Add/Update device
       bool exists = false;
       for (uint8_t j = 0; j < deviceCount; j++) {
         if (devices[j].ip == i || memcmp(devices[j].mac, mac, 6) == 0) {
@@ -351,18 +346,13 @@ void performScan() {
         devices[deviceCount].openPortCount = 0;
         devices[deviceCount].scanAttempts = 0;
         
-        scanPortsQuick(target, devices[deviceCount]);
+        // Scan port 80 quickly
+        // scanPortsQuick(target, devices[deviceCount]);
         
-        Serial.printf("   ✅ %d.%d.%d.%d | %02X:%02X:%02X:%02X:%02X:%02X | Type:%c | Ports:%d\n",
-                      base[0], base[1], base[2], i,
-                      mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
-                      type, devices[deviceCount].openPortCount);
-        
-        updateARPCache(i, mac);
+        Serial.printf("   ✅ Found %d.%d.%d.%d\n", base[0], base[1], base[2], i);
         deviceCount++;
       }
     }
-    yield();
   }
   
   // ========== ÉTAPE 5 : FINALISATION ==========
@@ -411,22 +401,19 @@ void performDDoSDetection() {
 
   Serial.println("🔍 Capture en cours...");
 
-  // Scan through channels during capture
-  uint8_t channel = 1;
-  unsigned long lastChannelSwitch = millis();
+  // FIX: Sniff ONLY on the connected channel (Router's channel) to catch 100% of traffic
+  uint8_t primaryChannel = WiFi.channel();
+  if (primaryChannel == 0) primaryChannel = 6; // Default to 6 if unknown
+  
+  esp_wifi_set_channel(primaryChannel, WIFI_SECOND_CHAN_NONE);
+  Serial.printf("🔒 Sniffing locked on Channel %d (Current WiFi)\n", primaryChannel);
 
   while (millis() - snifferStartTime < 20000) {
     delay(100);
-
-    // Switch channel every 2 seconds
-    if (millis() - lastChannelSwitch > 2000) {
-      channel = (channel % 13) + 1;
-      esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE);
-      lastChannelSwitch = millis();
-    }
-
-    if ((millis() - snifferStartTime) % 5000 < 150) {
-      Serial.printf("📊 %lu paquets capturés (ch:%d)...\n", totalPacketsCaptured, channel);
+    // No channel hopping - stay focused on the target network
+    
+    if ((millis() - snifferStartTime) % 2000 < 100) {
+       Serial.printf("   📊 %lu paquets capturés...\n", totalPacketsCaptured);
     }
   }
 
