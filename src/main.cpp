@@ -291,40 +291,49 @@ void performScan() {
   for (uint8_t pass = 1; pass <= SCAN_PASSES; pass++) {
     Serial.printf("   🔄 Passe %d/%d...\n", pass, SCAN_PASSES);
     
-    // ONLY SCAN Gateway + Your Laptop (Fast Mode)
-    uint8_t fastTargets[] = {1, 178};
-    
-    for (uint8_t t = 0; t < 2; t++) {
-      IPAddress target(base[0], base[1], base[2], fastTargets[t]);
+    for (uint8_t i = 1; i <= 254; i++) {
+      if (i == localIP[3]) continue;
+      
+      IPAddress target(base[0], base[1], base[2], i);
       
       // Nombre de pings selon la passe
       uint8_t pings = (pass == 1) ? 3 : 2;
       for (uint8_t p = 0; p < pings; p++) {
         arpPing(target);
-        delay(pass == 1 ? 8 : 5);
+        delay(pass == 1 ? 8 : 5);  // Faster scanning
+      }
+      
+      // Pause tous les X IPs
+      if (i % 10 == 0) {
+        delay(pass == 1 ? 30 : 20);  // Reduced pause
+        yield();
       }
     }
     
     // Délai entre passes
     if (pass < SCAN_PASSES) {
-      delay(pass == 1 ? 500 : 200); // Super fast delay
+      Serial.printf("   ⏳ Attente %dms...\n", pass == 1 ? 1500 : 1000);
+      delay(pass == 1 ? 1500 : 1000);  // Reduced inter-pass delay
     }
   }
   Serial.println("   ✅ Scan complet terminé\n");
   
   // ========== ÉTAPE 4 : LECTURE TABLE ARP ==========
-  Serial.println("═══ [4/5] 📖 LECTURE ARP + PORTS (FAST) ═══");
+  Serial.println("═══ [4/5] 📖 LECTURE ARP + PORTS ═══");
+  unsigned long step4Start = millis();
   
-  // Only check .1 and .178
-  uint8_t fastTargetsCheck[] = {1, 178};
-  
-  for (uint8_t t = 0; t < 2 && deviceCount < MAX_DEVICES; t++) {
-    uint8_t i = fastTargetsCheck[t];
+  for (uint8_t i = 1; i <= 254 && deviceCount < MAX_DEVICES; i++) {
+    if (millis() - step4Start > 5000) {  // Timeout 5s
+      Serial.println("   ⚠️ Timeout scan ports! Passage suite...");
+      break;
+    }
+    if (i == localIP[3]) continue;
+    
     IPAddress target(base[0], base[1], base[2], i);
     uint8_t mac[6] = {0};
     
     if (getARPEntry(target, mac)) {
-      // Add/Update device
+      // Vérifier si déjà dans la liste
       bool exists = false;
       for (uint8_t j = 0; j < deviceCount; j++) {
         if (devices[j].ip == i || memcmp(devices[j].mac, mac, 6) == 0) {
@@ -346,13 +355,18 @@ void performScan() {
         devices[deviceCount].openPortCount = 0;
         devices[deviceCount].scanAttempts = 0;
         
-        // Scan port 80 quickly
-        // scanPortsQuick(target, devices[deviceCount]);
+        scanPortsQuick(target, devices[deviceCount]);
         
-        Serial.printf("   ✅ Found %d.%d.%d.%d\n", base[0], base[1], base[2], i);
+        Serial.printf("   ✅ %d.%d.%d.%d | %02X:%02X:%02X:%02X:%02X:%02X | Type:%c | Ports:%d\n",
+                      base[0], base[1], base[2], i,
+                      mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
+                      type, devices[deviceCount].openPortCount);
+        
+        updateARPCache(i, mac);
         deviceCount++;
       }
     }
+    yield();
   }
   
   // ========== ÉTAPE 5 : FINALISATION ==========
